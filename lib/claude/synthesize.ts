@@ -25,14 +25,20 @@ const findingsSchema = z.object({
       })
     )
     .describe("The 2-6 most relevant pieces of guidance, most important first"),
-  whyItMatters: z.object({
-    text: z
-      .string()
-      .describe(
-        "3-6 sentence plain-English explanation of the practical implications for this specific institution/agent — no legal jargon"
-      ),
-    citationIds: z.array(z.string()),
-  }),
+  // Preprocessed because Claude occasionally collapses this to a bare string
+  // instead of the object shape despite the schema — normalize rather than
+  // let a single malformed field fail the whole request.
+  whyItMatters: z.preprocess(
+    (val) => (typeof val === "string" ? { text: val, citationIds: [] } : val),
+    z.object({
+      text: z
+        .string()
+        .describe(
+          "3-6 sentence plain-English explanation of the practical implications for this specific institution/agent — no legal jargon"
+        ),
+      citationIds: z.array(z.string()),
+    })
+  ),
   whatChanged: z
     .array(
       z.object({
@@ -131,6 +137,10 @@ export async function synthesizeFindings(
         name: TOOL_NAME,
         description: "Emit structured, cited governance research findings.",
         input_schema: z.toJSONSchema(findingsSchema) as Anthropic.Tool["input_schema"],
+        // Guarantees Anthropic-side schema validation on the tool input so
+        // shape drift (e.g. an object collapsing to a bare string) can't
+        // reach our own parsing at all.
+        strict: true,
       },
     ],
     tool_choice: { type: "tool", name: TOOL_NAME },

@@ -11,7 +11,20 @@ export function SearchProgress({
   events: ProgressEvent[];
   isRunning: boolean;
 }) {
-  const visible = events.filter((e) => e.type === "status" || e.type === "warning");
+  type VisibleEvent = Extract<ProgressEvent, { type: "status" | "warning" }>;
+
+  // A step can emit an in-progress event followed later by its resolved
+  // (done/warning) event — keep only the latest per step so a completed
+  // step never keeps showing a permanent spinner, while preserving the
+  // order each step first appeared in.
+  const byStep = new Map<string, VisibleEvent>();
+  const order: string[] = [];
+  for (const e of events) {
+    if (e.type !== "status" && e.type !== "warning") continue;
+    if (!byStep.has(e.step)) order.push(e.step);
+    byStep.set(e.step, e);
+  }
+  const visible = order.map((step) => byStep.get(step)!);
   if (visible.length === 0 && !isRunning) return null;
 
   return (

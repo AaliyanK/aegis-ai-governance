@@ -50,6 +50,13 @@ export async function* runResearchPipeline(
     throw err instanceof Error ? err : new Error(String(err));
   });
 
+  yield {
+    type: "status",
+    step: "start",
+    message: `Searched ${TRUSTED_DOMAIN_HOSTNAMES.length} trusted regulatory sources`,
+    done: true,
+  };
+
   // Bucket settlement order is nondeterministic; emit in the order they
   // actually resolved so the progress timeline reflects real timing.
   for (const event of bucketEvents) yield event;

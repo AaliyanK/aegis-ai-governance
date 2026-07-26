@@ -11,6 +11,16 @@ import type {
   ResearchRequest,
 } from "@/lib/research/types";
 
+/**
+ * Every top-level field below ends in `.catch(...)`. Claude occasionally
+ * drifts from the declared shape on one field (a bare string instead of an
+ * object, a missing array) even with `strict: true` set on the tool — that's
+ * observed in production, not hypothetical. Without a fallback, one bad
+ * field fails the entire parse and the user gets nothing after we've
+ * already spent real Exa + Claude cost on their request. `.catch()` lets a
+ * single malformed field degrade to an empty/neutral default while every
+ * other field still renders normally.
+ */
 const findingsSchema = z.object({
   relevantGuidance: z
     .array(
@@ -24,21 +34,24 @@ const findingsSchema = z.object({
           .describe("Evidence ids (e.g. 'ev-3') from the provided source list that support this summary"),
       })
     )
-    .describe("The 2-6 most relevant pieces of guidance, most important first"),
+    .describe("The 2-6 most relevant pieces of guidance, most important first")
+    .catch([]),
   // Preprocessed because Claude occasionally collapses this to a bare string
   // instead of the object shape despite the schema — normalize rather than
-  // let a single malformed field fail the whole request.
-  whyItMatters: z.preprocess(
-    (val) => (typeof val === "string" ? { text: val, citationIds: [] } : val),
-    z.object({
-      text: z
-        .string()
-        .describe(
-          "3-6 sentence plain-English explanation of the practical implications for this specific institution/agent — no legal jargon"
-        ),
-      citationIds: z.array(z.string()),
-    })
-  ),
+  // drop it outright, since a bare string still has usable content.
+  whyItMatters: z
+    .preprocess(
+      (val) => (typeof val === "string" ? { text: val, citationIds: [] } : val),
+      z.object({
+        text: z
+          .string()
+          .describe(
+            "3-6 sentence plain-English explanation of the practical implications for this specific institution/agent — no legal jargon"
+          ),
+        citationIds: z.array(z.string()),
+      })
+    )
+    .catch({ text: "", citationIds: [] }),
   whatChanged: z
     .array(
       z.object({
@@ -49,7 +62,8 @@ const findingsSchema = z.object({
           .describe("True only if this reflects a genuinely new or updated document, not background context"),
       })
     )
-    .describe("Only meaningful recent updates; omit if nothing recent was found"),
+    .describe("Only meaningful recent updates; omit if nothing recent was found")
+    .catch([]),
   controls: z
     .array(
       z.object({
@@ -61,12 +75,14 @@ const findingsSchema = z.object({
         citationIds: z.array(z.string()),
       })
     )
-    .describe("3-8 practical governance controls to consider before launch"),
+    .describe("3-8 practical governance controls to consider before launch")
+    .catch([]),
   evidenceGaps: z
     .array(z.string())
     .describe(
       "Explicit, honest notes on what relevant evidence was NOT found (e.g. 'No state-specific guidance located for California'). Empty array if coverage was solid."
-    ),
+    )
+    .catch([]),
 });
 
 type Findings = z.infer<typeof findingsSchema>;
